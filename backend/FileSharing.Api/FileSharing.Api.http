@@ -20,7 +20,10 @@ Content-Disposition: form-data; name="expiresInMinutes"
 --WebAppBoundary--
 
 ### 2. Xem thông tin file (Thay ABC123 bằng mã "code" vừa nhận được ở bước 1)
-GET {{baseUrl}}/api/files/FuhT68
+GET {{baseUrl}}/api/files/Xu2PyK
 
 ### 3. Tải file về máy (Thay ABC123 bằng mã "code")
-GET {{baseUrl}}/api/files/FuhT68/download
+GET {{baseUrl}}/api/files/Xu2PyK/download
+
+### 4. Chủ động xóa file (Thay ABC123 bằng mã "code" của file cần xóa)
+DELETE {{baseUrl}}/api/files/Xu2PyK

@@ -103,4 +103,21 @@ public class FilesController : ControllerBase
 
     private static FileResponseDto MapToDto(FileRecord r) =>
         new(r.Code, r.OriginalFilename, r.MimeType, r.SizeBytes, r.MaxDownloads, r.DownloadCount, r.ExpiresAt, r.CreatedAt);
+
+    [HttpDelete("{code}")]
+    public async Task<IActionResult> Delete(string code)
+    {
+        var record = await _db.Files.FirstOrDefaultAsync(f => f.Code == code);
+        if (record == null)
+            return NotFound(new { message = "Không tìm thấy file hoặc file đã bị xóa." });
+
+        // 1. Xóa file vật lý trong thư mục Uploads (hoặc Cloud Storage sau này)
+        _storage.DeleteFile(record.StoragePath);
+
+        // 2. Xóa thông tin file khỏi Database
+        _db.Files.Remove(record);
+        await _db.SaveChangesAsync();
+
+        return NoContent(); // Trả về mã 204 No Content chuẩn REST API
+    }
 }
