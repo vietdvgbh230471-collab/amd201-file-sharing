@@ -1,6 +1,26 @@
-@FileSharing.Api_HostAddress = http://localhost:5086
+@baseUrl = http://localhost:5086
 
-GET {{FileSharing.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+### 1. Upload file (Giới hạn tối đa 2 lượt tải, hết hạn sau 60 phút)
+POST {{baseUrl}}/api/files/upload
+Content-Type: multipart/form-data; boundary=WebAppBoundary
 
-###
+--WebAppBoundary
+Content-Disposition: form-data; name="file"; filename="demo.png"
+Content-Type: image/png
+
+< ./demo.png
+--WebAppBoundary
+Content-Disposition: form-data; name="maxDownloads"
+
+2
+--WebAppBoundary
+Content-Disposition: form-data; name="expiresInMinutes"
+
+60
+--WebAppBoundary--
+
+### 2. Xem thông tin file (Thay ABC123 bằng mã "code" vừa nhận được ở bước 1)
+GET {{baseUrl}}/api/files/FuhT68
+
+### 3. Tải file về máy (Thay ABC123 bằng mã "code")
+GET {{baseUrl}}/api/files/FuhT68/download
