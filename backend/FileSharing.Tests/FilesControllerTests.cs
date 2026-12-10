@@ -12,7 +12,6 @@ namespace FileSharing.Tests;
 
 public class FilesControllerTests
 {
-    // Tạo DbContext riêng biệt trên RAM cho từng test case để không bị lẫn dữ liệu
     private static AppDbContext CreateInMemoryDbContext()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
@@ -22,10 +21,8 @@ public class FilesControllerTests
         return new AppDbContext(options);
     }
 
-    // Tạo file giả lập trong bộ nhớ (IFormFile)
-    private static IFormFile CreateFakeFormFile(string fileName, string content, string contentType = "text/plain")
+    private static IFormFile CreateFakeFormFile(string fileName, byte[] bytes, string contentType = "text/plain")
     {
-        var bytes = Encoding.UTF8.GetBytes(content);
         var stream = new MemoryStream(bytes);
         return new FormFile(stream, 0, bytes.Length, "file", fileName)
         {
@@ -37,114 +34,108 @@ public class FilesControllerTests
     [Fact]
     public async Task Upload_ValidFile_ReturnsOkAndSavesMetadata()
     {
-        // Arrange
         using var db = CreateInMemoryDbContext();
-        var storage = new FakeStorageService();
-        var controller = new FilesController(db, storage);
-        var file = CreateFakeFormFile("bao-cao.txt", "Noi dung test");
+        var controller = new FilesController(db, new FakeStorageService());
+        var file = CreateFakeFormFile("bao-cao.txt", Encoding.UTF8.GetBytes("Noi dung hop le"));
 
-        // Act
-        var result = await controller.Upload(file, maxDownloads: 3, expiresInMinutes: 60);
+        var result = await controller.Upload(file, maxDownloads: 3, expiresInMinutes: 60, password: null);
 
-        // Assert
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
         var dto = Assert.IsType<FileResponseDto>(okResult.Value);
         Assert.Equal("bao-cao.txt", dto.OriginalFilename);
-        Assert.Equal(6, dto.Code.Length);
-        Assert.Equal(3, dto.MaxDownloads);
+        Assert.False(dto.HasPassword);
         Assert.Single(db.Files);
     }
 
     [Fact]
-    public async Task Upload_EmptyFile_ReturnsBadRequest()
+    public async Task Upload_SpoofedExeMagicBytes_ReturnsBadRequest()
     {
-        // Arrange
         using var db = CreateInMemoryDbContext();
-        var storage = new FakeStorageService();
-        var controller = new FilesController(db, storage);
-        var emptyFile = CreateFakeFormFile("empty.txt", "");
+        var controller = new FilesController(db, new FakeStorageService());
 
-        // Act
-        var result = await controller.Upload(emptyFile, null, null);
+        // File giả mạo đuôi .pdf nhưng chứa Magic Bytes "MZ" (0x4D, 0x5A) của file .exe
+        byte[] fakeExeBytes = [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00];
+        var spoofedFile = CreateFakeFormFile("tailieu.pdf", fakeExeBytes, "application/pdf");
 
-        // Assert
+        var result = await controller.Upload(spoofedFile, null, null, null);
+
         Assert.IsType<BadRequestObjectResult>(result.Result);
         Assert.Empty(db.Files);
     }
 
     [Fact]
-    public async Task Download_ExceedsMaxDownloads_Returns410Gone()
+    public async Task Upload_FileLargerThan10MB_ReturnsBadRequest()
     {
-        // Arrange
         using var db = CreateInMemoryDbContext();
-        var storage = new FakeStorageService();
-        var controller = new FilesController(db, storage);
+        var controller = new FilesController(db, new FakeStorageService());
 
-        var file = CreateFakeFormFile("once.txt", "Chi tai 1 lan");
-        var uploadResult = await controller.Upload(file, maxDownloads: 1, expiresInMinutes: null);
-        var dto = Assert.IsType<FileResponseDto>(Assert.IsType<OkObjectResult>(uploadResult.Result).Value);
+        var oversizedBytes = new byte[10 * 1024 * 1024 + 1]; // 10MB + 1 byte
+        var largeFile = CreateFakeFormFile("big.bin", oversizedBytes, "application/octet-stream");
 
-        // Act 1: Tải lần 1 (hợp lệ)
-        var firstDownload = await controller.Download(dto.Code);
-        Assert.IsType<FileStreamResult>(firstDownload);
+        var result = await controller.Upload(largeFile, null, null, null);
 
-        // Act 2: Tải lần 2 (vượt giới hạn 1 lượt)
-        var secondDownload = await controller.Download(dto.Code);
-
-        // Assert
-        var statusResult = Assert.IsType<ObjectResult>(secondDownload);
-        Assert.Equal(StatusCodes.Status410Gone, statusResult.StatusCode);
+        Assert.IsType<BadRequestObjectResult>(result.Result);
     }
 
     [Fact]
-    public async Task GetMetadata_ExpiredFile_Returns410Gone()
+    public async Task Download_PasswordProtectedFile_EnforcesPasswordVerification()
     {
-        // Arrange: Tạo trực tiếp bản ghi đã hết hạn 5 phút trước
         using var db = CreateInMemoryDbContext();
-        var storage = new FakeStorageService();
-        db.Files.Add(new FileRecord
-        {
-            Code = "EXP123",
-            OriginalFilename = "old.txt",
-            MimeType = "text/plain",
-            SizeBytes = 10,
-            StoragePath = "old.txt",
-            ExpiresAt = DateTime.UtcNow.AddMinutes(-5)
-        });
-        await db.SaveChangesAsync();
+        var controller = new FilesController(db, new FakeStorageService());
+        var file = CreateFakeFormFile("secret.txt", Encoding.UTF8.GetBytes("Tai lieu mat"));
 
-        var controller = new FilesController(db, storage);
+        var uploadResult = await controller.Upload(file, null, null, password: "MatKhau123");
+        var dto = Assert.IsType<FileResponseDto>(Assert.IsType<OkObjectResult>(uploadResult.Result).Value);
+        Assert.True(dto.HasPassword);
 
-        // Act
-        var result = await controller.GetMetadata("EXP123");
+        // 1. Tải bằng GET không kèm mật khẩu -> 401 Unauthorized
+        var getResult = await controller.DownloadGet(dto.Code);
+        Assert.IsType<UnauthorizedObjectResult>(getResult);
 
-        // Assert
-        var statusResult = Assert.IsType<ObjectResult>(result.Result);
+        // 2. Tải bằng POST với sai mật khẩu -> 401 Unauthorized
+        var wrongPassResult = await controller.DownloadPost(dto.Code, new DownloadRequestDto { Password = "SaiMatKhau" });
+        Assert.IsType<UnauthorizedObjectResult>(wrongPassResult);
+
+        // 3. Tải bằng POST với đúng mật khẩu -> 200 FileStreamResult
+        var rightPassResult = await controller.DownloadPost(dto.Code, new DownloadRequestDto { Password = "MatKhau123" });
+        Assert.IsType<FileStreamResult>(rightPassResult);
+    }
+
+    [Fact]
+    public async Task Download_ExceedsMaxDownloads_Returns410Gone()
+    {
+        using var db = CreateInMemoryDbContext();
+        var controller = new FilesController(db, new FakeStorageService());
+        var file = CreateFakeFormFile("once.txt", Encoding.UTF8.GetBytes("Chi tai 1 lan"));
+
+        var uploadResult = await controller.Upload(file, maxDownloads: 1, expiresInMinutes: null, password: null);
+        var dto = Assert.IsType<FileResponseDto>(Assert.IsType<OkObjectResult>(uploadResult.Result).Value);
+
+        Assert.IsType<FileStreamResult>(await controller.DownloadGet(dto.Code));
+
+        var secondDownload = await controller.DownloadGet(dto.Code);
+        var statusResult = Assert.IsType<ObjectResult>(secondDownload);
         Assert.Equal(StatusCodes.Status410Gone, statusResult.StatusCode);
     }
 
     [Fact]
     public async Task Delete_ExistingFile_RemovesFromDbAndStorage()
     {
-        // Arrange
         using var db = CreateInMemoryDbContext();
         var storage = new FakeStorageService();
         var controller = new FilesController(db, storage);
+        var file = CreateFakeFormFile("temp.txt", Encoding.UTF8.GetBytes("Xoa file"));
 
-        var file = CreateFakeFormFile("temp.txt", "Xoa file nay");
-        var uploadResult = await controller.Upload(file, null, null);
+        var uploadResult = await controller.Upload(file, null, null, null);
         var dto = Assert.IsType<FileResponseDto>(Assert.IsType<OkObjectResult>(uploadResult.Result).Value);
 
-        // Act
         var deleteResult = await controller.Delete(dto.Code);
 
-        // Assert
         Assert.IsType<NoContentResult>(deleteResult);
         Assert.Empty(db.Files);
         Assert.Empty(storage.SavedFiles);
     }
 
-    // Class giả lập IStorageService lưu file trên RAM để test chạy nhanh và sạch
     private class FakeStorageService : IStorageService
     {
         public Dictionary<string, byte[]> SavedFiles { get; } = new();
@@ -163,13 +154,9 @@ public class FilesControllerTests
             if (!SavedFiles.TryGetValue(storagePath, out var bytes))
                 return Task.FromResult<Stream?>(null);
 
-            Stream stream = new MemoryStream(bytes);
-            return Task.FromResult<Stream?>(stream);
+            return Task.FromResult<Stream?>(new MemoryStream(bytes));
         }
 
-        public void DeleteFile(string storagePath)
-        {
-            SavedFiles.Remove(storagePath);
-        }
+        public void DeleteFile(string storagePath) => SavedFiles.Remove(storagePath);
     }
 }

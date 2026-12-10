@@ -31,4 +31,6 @@ public class FileRecord
 	public DateTime? ExpiresAt { get; set; }
 
 	public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public string? PasswordHash { get; set; }
 }

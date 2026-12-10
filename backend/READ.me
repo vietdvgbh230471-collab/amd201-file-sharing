@@ -1,0 +1,77 @@
+# File Sharing Backend (.NET 10)
+
+Hệ thống API chia sẻ file tạm thời xây dựng trên **.NET 10.0** và **EF Core**. Hiện tại dự án chạy trên **InMemory Database** và lưu file cục bộ (`Uploads/`) để phát triển nhanh, sẵn sàng chuyển đổi sang **Supabase (PostgreSQL + Storage)** thông qua interface `IStorageService`.
+
+---
+
+## 1. Yêu cầu môi trường & Cách chạy
+
+* **Yêu cầu:** [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+* **Khởi động server:** Mở terminal tại thư mục `backend/` và chạy:
+
+```powershell
+dotnet run --project FileSharing.Api
+```
+
+* **Địa chỉ API mặc định:** `http://localhost:5086`
+* **Tài liệu & Test API trực quan (Scalar UI):** Truy cập `http://localhost:5086/scalar/v1` trên trình duyệt để xem chi tiết schema, thử gọi API và lấy code mẫu `fetch` / `axios`.
+* **Chạy kiểm thử tự động (Unit Tests):**
+
+```powershell
+dotnet test
+```
+
+---
+
+## 2. Danh sách API Endpoints
+
+| Phương thức | Endpoint | Mô tả |
+| :--- | :--- | :--- |
+| `POST` | `/api/files/upload` | Tải file lên và nhận mã chia sẻ 6 ký tự |
+| `GET` | `/api/files/{code}` | Lấy thông tin metadata của file (tên, dung lượng, hạn dùng, lượt tải) |
+| `GET` | `/api/files/{code}/download` | Tải file gốc về máy (tự động tăng bộ đếm lượt tải) |
+| `DELETE` | `/api/files/{code}` | Chủ động xóa file khỏi hệ thống trước khi hết hạn |
+
+### Chi tiết các Endpoint
+
+#### 1. Upload File (`POST /api/files/upload`)
+* **Content-Type:** `multipart/form-data`
+* **Tham số Form:**
+  * `file` *(bắt buộc)*: File cần tải lên. Tối đa **50 MB**. Chặn các định dạng thực thi nguy hiểm (`.exe`, `.bat`, `.cmd`, `.sh`, `.msi`, `.vbs`, `.ps1`, `.scr`, `.com`, `.pif`).
+  * `maxDownloads` *(tùy chọn, int)*: Giới hạn số lượt tải tối đa.
+  * `expiresInMinutes` *(tùy chọn, int)*: Thời gian sống của file tính bằng phút.
+* **Response `200 OK`:**
+  ```json
+  {
+    "code": "A1B2C3",
+    "originalFilename": "tai-lieu.pdf",
+    "mimeType": "application/pdf",
+    "sizeBytes": 1048576,
+    "createdAt": "2026-12-10T09:00:00Z",
+    "expiresAt": "2026-12-10T10:00:00Z",
+    "maxDownloads": 5,
+    "downloadCount": 0
+  }
+  ```
+
+#### 2. Xem thông tin file (`GET /api/files/{code}`)
+* **Response `200 OK`:** Trả về JSON giống cấu trúc của API Upload.
+* **Mã lỗi thường gặp:**
+  * `404 Not Found`: Mã `code` không tồn tại hoặc file đã bị xóa.
+  * `410 Gone`: File đã hết thời hạn sử dụng hoặc đã đạt giới hạn `maxDownloads`.
+
+#### 3. Tải file (`GET /api/files/{code}/download`)
+* **Response `200 OK`:** Trả về luồng dữ liệu nhị phân (`application/octet-stream` hoặc MIME type gốc) kèm header `Content-Disposition` chứa tên file gốc.
+* **Mã lỗi thường gặp:** `404 Not Found` hoặc `410 Gone`.
+
+#### 4. Xóa file (`DELETE /api/files/{code}`)
+* **Response `204 No Content`:** Xóa thành công cả file vật lý lẫn bản ghi trong database.
+* **Mã lỗi thường gặp:** `404 Not Found`.
+
+---
+
+## 3. Lưu ý tích hợp cho đội Frontend
+
+1. **Cấu hình CORS:** Backend đã mở sẵn CORS cho hai cổng phát triển phổ biến là `http://localhost:3000` (Next.js/React) và `http://localhost:5173` (Vite). Nếu Frontend chạy ở cổng khác, hãy cập nhật danh sách `WithOrigins` trong `FileSharing.Api/Program.cs`.
+2. **Lấy đúng tên file khi tải về:** Backend đã expose header `Content-Disposition`. Khi gọi API `/download` bằng `fetch` hoặc `axios` dưới dạng `blob`, Frontend có thể đọc header này để lấy tên file gốc kèm đuôi mở rộng thay vì đặt tên cứng.
+3. **Dọn dẹp tự động:** Dịch vụ chạy ngầm `FileCleanupService` tự động quét và xóa các file hết hạn hoặc hết lượt tải mỗi **5 phút**.
