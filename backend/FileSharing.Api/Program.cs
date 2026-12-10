@@ -10,7 +10,7 @@ builder.Services.AddOpenApi();
 
 // Dùng InMemory Database tạm thời trong lúc chưa có Supabase
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseInMemoryDatabase("FileSharingTempDb"));
+    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 // Đăng ký dịch vụ lưu trữ file cục bộ
 builder.Services.AddScoped<IStorageService, LocalStorageService>();
@@ -42,13 +42,19 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    db.Database.EnsureCreated();
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
     app.MapScalarApiReference();
 }
 
-app.UseCors("AllowAll");
+
 app.UseAuthorization();
 app.UseCors("AllowFrontend");
 app.MapControllers();
