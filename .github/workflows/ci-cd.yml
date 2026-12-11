@@ -1,18 +1,22 @@
-name: Backend CI (.NET 10)
+name: Backend CI/CD (.NET 10)
 
 on:
   push:
     branches: [ main ]
     paths:
       - 'backend/**'
-      - '.github/workflows/backend-ci.yml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/ci-cd.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'backend/**'
+      - 'Dockerfile'
+      - '.dockerignore'
 
 jobs:
-  build-and-test:
+  build-test-and-deploy:
     runs-on: ubuntu-latest
 
     defaults:
@@ -36,3 +40,11 @@ jobs:
 
       - name: Run unit tests
         run: dotnet test --no-build --configuration Release --verbosity normal
+
+      - name: Verify Docker image build
+        working-directory: .
+        run: docker build -t amd201-file-sharing:ci .
+
+      - name: Trigger Render Deploy Hook
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: curl -f -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
