@@ -22,7 +22,7 @@ public static class FileValidator
     public static async Task<(bool IsValid, string ErrorMessage)> ValidateAsync(IFormFile? file)
     {
         if (file == null || file.Length == 0)
-            return (false, "Please select a valid file to upload.);
+            return (false, "Please select a valid file to upload.");
 
         if (file.Length > MaxFileSizeBytes)
             return (false, "The file size has exceeded the allowed limit (maximum 10MB).");

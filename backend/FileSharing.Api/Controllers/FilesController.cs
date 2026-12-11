@@ -70,10 +70,10 @@ public class FilesController : ControllerBase
     {
         var record = await _db.Files.FirstOrDefaultAsync(f => f.Code == code.ToUpper());
         if (record == null)
-            return NotFound(new { message = "Không tìm thấy file." });
+            return NotFound(new { message = "File not found." });
 
         if (IsExpiredOrLimitReached(record))
-            return StatusCode(StatusCodes.Status410Gone, new { message = "File đã hết hạn hoặc đã đạt giới hạn lượt tải." });
+            return StatusCode(StatusCodes.Status410Gone, new { message = "The file has expired or has reached its download limit." });
 
         return Ok(MapToDto(record));
     }
