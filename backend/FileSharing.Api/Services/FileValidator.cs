@@ -2,14 +2,13 @@ namespace FileSharing.Api.Services;
 
 public static class FileValidator
 {
-    public const long MaxFileSizeBytes = 10 * 1024 * 1024; // 10 MB theo yêu cầu đề bài
+    public const long MaxFileSizeBytes = 10 * 1024 * 1024;
 
     private static readonly HashSet<string> BlockedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".exe", ".bat", ".cmd", ".sh", ".msi", ".vbs", ".ps1", ".scr", ".com", ".pif", ".dll"
     };
 
-    // Chữ ký Magic Bytes của các định dạng thực thi nguy hiểm
     private static readonly byte[][] DangerousMagicBytes =
     [
         [0x4D, 0x5A],             // Windows Executable (.exe, .dll, .scr - "MZ")
@@ -23,19 +22,18 @@ public static class FileValidator
     public static async Task<(bool IsValid, string ErrorMessage)> ValidateAsync(IFormFile? file)
     {
         if (file == null || file.Length == 0)
-            return (false, "Vui lòng chọn file hợp lệ để tải lên.");
+            return (false, "Please select a valid file to upload.);
 
         if (file.Length > MaxFileSizeBytes)
-            return (false, "Dung lượng file vượt quá giới hạn cho phép (tối đa 10MB).");
+            return (false, "The file size has exceeded the allowed limit (maximum 10MB).");
 
         var extension = Path.GetExtension(file.FileName);
         if (!string.IsNullOrEmpty(extension) && BlockedExtensions.Contains(extension))
-            return (false, $"Định dạng file '{extension}' không được phép tải lên vì lý do bảo mật.");
+            return (false, $"File format '{extension}' is not allowed to be uploaded for security reasons.");
 
         if (string.IsNullOrWhiteSpace(file.ContentType))
-            return (false, "Không xác định được MIME type của file.");
+            return (false, "The file's MIME type is unknown.");
 
-        // Đọc 8 byte đầu tiên (Magic Bytes) để kiểm tra bản chất thật của file
         var headerBytes = new byte[8];
         using var stream = file.OpenReadStream();
         var bytesRead = await stream.ReadAsync(headerBytes.AsMemory(0, headerBytes.Length));
@@ -44,7 +42,7 @@ public static class FileValidator
         {
             if (bytesRead >= signature.Length && headerBytes.Take(signature.Length).SequenceEqual(signature))
             {
-                return (false, "Phát hiện nội dung file thực thi không an toàn (Magic Bytes không hợp lệ).");
+                return (false, "Insecure executable file content detected.");
             }
         }
 

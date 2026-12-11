@@ -1,77 +1,139 @@
 # File Sharing Backend (.NET 10)
 
-Hệ thống API chia sẻ file tạm thời xây dựng trên **.NET 10.0** và **EF Core**. Hiện tại dự án chạy trên **InMemory Database** và lưu file cục bộ (`Uploads/`) để phát triển nhanh, sẵn sàng chuyển đổi sang **Supabase (PostgreSQL + Storage)** thông qua interface `IStorageService`.
+A temporary file sharing API system built on **.NET 10.0** and **EF Core**. Includes built-in Magic Bytes checking, a 10MB limit, password protection (BCrypt), concurrency handling, and automatic file cleanup.
 
 ---
 
-## 1. Yêu cầu môi trường & Cách chạy
+## 1. How to Run & Test
 
-* **Yêu cầu:** [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-* **Khởi động server:** Mở terminal tại thư mục `backend/` và chạy:
+* **Requirements:** [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+
+* **Starting the server:** Open the terminal in the `backend/` directory and run:
 
 ```powershell
 dotnet run --project FileSharing.Api
 ```
 
-* **Địa chỉ API mặc định:** `http://localhost:5086`
-* **Tài liệu & Test API trực quan (Scalar UI):** Truy cập `http://localhost:5086/scalar/v1` trên trình duyệt để xem chi tiết schema, thử gọi API và lấy code mẫu `fetch` / `axios`.
-* **Chạy kiểm thử tự động (Unit Tests):**
+* **Default Base URL:** `http://localhost:5086`
+* **Documentation & Visual API Test (Scalar UI):** Access `http://localhost:5086/scalar/v1` in your browser to view schema details, try calling the API, and get sample code `fetch` / `axios`.
+
+* **Run Automated Tests (Unit Tests):**
 
 ```powershell
 dotnet test
 ```
 
 ---
+## 2. API Contract (List of Endpoints for Frontend)
 
-## 2. Danh sách API Endpoints
+| Methods | Endpoint | Description |
 
-| Phương thức | Endpoint | Mô tả |
 | :--- | :--- | :--- |
-| `POST` | `/api/files/upload` | Tải file lên và nhận mã chia sẻ 6 ký tự |
-| `GET` | `/api/files/{code}` | Lấy thông tin metadata của file (tên, dung lượng, hạn dùng, lượt tải) |
-| `GET` | `/api/files/{code}/download` | Tải file gốc về máy (tự động tăng bộ đếm lượt tải) |
-| `DELETE` | `/api/files/{code}` | Chủ động xóa file khỏi hệ thống trước khi hết hạn |
 
-### Chi tiết các Endpoint
+| `POST` | `/files` | Upload file, optionally set download limit, expiration time, and password |
 
-#### 1. Upload File (`POST /api/files/upload`)
+| `GET` | `/files/{code}/info` | Get file metadata (check file existence / password protected) |
+
+| `GET` | `/files/{code}` | Download file directly (for files **not** password protected) |
+
+| `POST` | `/files/{code}` | Download password-protected file (send password in JSON body) |
+
+| `DELETE` | `/files/{code}` | Actively delete file from system |
+
+### Request & Response Details
+
+#### 1. File Upload (`POST /files`)
 * **Content-Type:** `multipart/form-data`
-* **Tham số Form:**
-  * `file` *(bắt buộc)*: File cần tải lên. Tối đa **50 MB**. Chặn các định dạng thực thi nguy hiểm (`.exe`, `.bat`, `.cmd`, `.sh`, `.msi`, `.vbs`, `.ps1`, `.scr`, `.com`, `.pif`).
-  * `maxDownloads` *(tùy chọn, int)*: Giới hạn số lượt tải tối đa.
-  * `expiresInMinutes` *(tùy chọn, int)*: Thời gian sống của file tính bằng phút.
+* **Form Parameters:**
+
+* `file` (required): The file to upload. Maximum 10 MB. The system checks both the file extension and **Magic Bytes** to block dangerous executable files (`.exe`, `.bat`, `.sh`, `.dll`...).
+
+* `maxDownloads` (optional, int): Maximum number of downloads.
+
+* `expiresInMinutes` (optional, int): File lifespan in minutes.
+
+* `password` (optional, string): Password to protect the file (BCrypt encrypted on the server).
+
 * **Response `200 OK`:**
-  ```json
-  {
-    "code": "A1B2C3",
-    "originalFilename": "tai-lieu.pdf",
-    "mimeType": "application/pdf",
-    "sizeBytes": 1048576,
-    "createdAt": "2026-12-10T09:00:00Z",
-    "expiresAt": "2026-12-10T10:00:00Z",
-    "maxDownloads": 5,
-    "downloadCount": 0
-  }
-  ```
 
-#### 2. Xem thông tin file (`GET /api/files/{code}`)
-* **Response `200 OK`:** Trả về JSON giống cấu trúc của API Upload.
-* **Mã lỗi thường gặp:**
-  * `404 Not Found`: Mã `code` không tồn tại hoặc file đã bị xóa.
-  * `410 Gone`: File đã hết thời hạn sử dụng hoặc đã đạt giới hạn `maxDownloads`.
+```json
 
-#### 3. Tải file (`GET /api/files/{code}/download`)
-* **Response `200 OK`:** Trả về luồng dữ liệu nhị phân (`application/octet-stream` hoặc MIME type gốc) kèm header `Content-Disposition` chứa tên file gốc.
-* **Mã lỗi thường gặp:** `404 Not Found` hoặc `410 Gone`.
+{
 
-#### 4. Xóa file (`DELETE /api/files/{code}`)
-* **Response `204 No Content`:** Xóa thành công cả file vật lý lẫn bản ghi trong database.
-* **Mã lỗi thường gặp:** `404 Not Found`.
+"code": "A1B2C3",
+
+"originalFilename": "tai-lieu.pdf",
+
+"mimeType": "application/pdf",
+
+"sizeBytes": 1048576,
+
+"createdAt": "2026-12-10T11:00:00Z",
+
+"expiresAt": "2026-12-10T12:00:00Z",
+
+"maxDownloads": 5,
+
+"downloadCount": 0,
+
+"hasPassword": true
+
+}
+
+```
+* **Error `400 Bad Request`:** File is empty, exceeds 10MB, or contains prohibited formats/Magic Bytes.
+
+#### 2. View file information (`GET /files/{code}/info`)
+* **Response `200 OK`:** Returns JSON with the structure above. The frontend uses the `"hasPassword": true/false` field to decide whether to display a password input box or a download button.
+
+* **Error Codes:**
+
+* `404 Not Found`: The `code` does not exist or has been deleted.
+
+* `410 Gone`: The file has expired or the download limit has been reached.
+
+#### 3. Download file without password (`GET /files/{code}`)
+
+* **Response `200 OK`:** Returns a file stream with a `Content-Disposition` header containing the original file name.
+
+* **Error Code:**
+
+* `401 Unauthorized`: This file is password protected. The frontend needs to call `POST /files/{code}`.
+
+* `404 Not Found` or `410 Gone`.
+
+#### 4. Loading a password-protected file (`POST /files/{code}`)
+
+* **Content-Type:** `application/json`
+
+* **Request Body:**
+
+```json
+
+{
+
+"password": "UserPassword"
+
+}
+
+```
+* **Response `200 OK`:** Returns the file stream with the `Content-Disposition` header.
+
+* **Error Code:**
+
+* `401 Unauthorized`: Missing password or incorrect password entered.
+
+* `404 Not Found` or `410 Gone`.
+
+#### 5. Deleting a file (`DELETE /files/{code}`)
+* **Response `204 No Content`:** Successfully deleted the physical file and database data.
+
+* **Error Code:** `404 Not Found`.
 
 ---
 
-## 3. Lưu ý tích hợp cho đội Frontend
+## 3. Frontend Integration Notes (Member 2)
 
-1. **Cấu hình CORS:** Backend đã mở sẵn CORS cho hai cổng phát triển phổ biến là `http://localhost:3000` (Next.js/React) và `http://localhost:5173` (Vite). Nếu Frontend chạy ở cổng khác, hãy cập nhật danh sách `WithOrigins` trong `FileSharing.Api/Program.cs`.
-2. **Lấy đúng tên file khi tải về:** Backend đã expose header `Content-Disposition`. Khi gọi API `/download` bằng `fetch` hoặc `axios` dưới dạng `blob`, Frontend có thể đọc header này để lấy tên file gốc kèm đuôi mở rộng thay vì đặt tên cứng.
-3. **Dọn dẹp tự động:** Dịch vụ chạy ngầm `FileCleanupService` tự động quét và xóa các file hết hạn hoặc hết lượt tải mỗi **5 phút**.
+1. **CORS:** The backend is already open for `http://localhost:3000` (Next.js/CRA) and `http://localhost:5173` (Vite).
+
+2. **Getting the file name upon download:** The backend has exposed the `Content-Disposition` header. When downloading a file using `fetch`/`axios` (`responseType: 'blob'`), read this header to get the correct original file name with the extension.

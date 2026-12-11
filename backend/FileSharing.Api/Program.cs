@@ -8,27 +8,46 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
+<<<<<<< HEAD
 // Kết nối PostgreSQL (Neon)
+=======
+>>>>>>> e4cf6db (chore: remove default WeatherForecast template files)
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-// Đăng ký dịch vụ lưu trữ file cục bộ
 builder.Services.AddScoped<IStorageService, LocalStorageService>();
 
-// Đăng ký worker chạy ngầm dọn file hết hạn
 builder.Services.AddHostedService<FileCleanupService>();
 
+<<<<<<< HEAD
 // Cho phép Frontend (cả Localhost và tên miền deploy online) gọi API và đọc tên file gốc
+=======
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowAll", policy =>
+        policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
+});
+>>>>>>> e4cf6db (chore: remove default WeatherForecast template files)
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
+<<<<<<< HEAD
         policy.AllowAnyOrigin()
               .AllowAnyHeader()
               .AllowAnyMethod()
 
               .WithExposedHeaders("Content-Disposition");
+=======
+        policy.WithOrigins(
+                "http://localhost:3000", 
+                "http://localhost:5173" 
+            )
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .WithExposedHeaders("Content-Disposition");
+>>>>>>> e4cf6db (chore: remove default WeatherForecast template files)
     });
 });
 

@@ -36,7 +36,7 @@ public class FilesControllerTests
     {
         using var db = CreateInMemoryDbContext();
         var controller = new FilesController(db, new FakeStorageService());
-        var file = CreateFakeFormFile("bao-cao.txt", Encoding.UTF8.GetBytes("Noi dung hop le"));
+        var file = CreateFakeFormFile("bao-cao.txt", Encoding.UTF8.GetBytes("Valid content"));
 
         var result = await controller.Upload(file, maxDownloads: 3, expiresInMinutes: 60, password: null);
 
@@ -53,7 +53,6 @@ public class FilesControllerTests
         using var db = CreateInMemoryDbContext();
         var controller = new FilesController(db, new FakeStorageService());
 
-        // File giả mạo đuôi .pdf nhưng chứa Magic Bytes "MZ" (0x4D, 0x5A) của file .exe
         byte[] fakeExeBytes = [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00];
         var spoofedFile = CreateFakeFormFile("tailieu.pdf", fakeExeBytes, "application/pdf");
 
@@ -82,21 +81,18 @@ public class FilesControllerTests
     {
         using var db = CreateInMemoryDbContext();
         var controller = new FilesController(db, new FakeStorageService());
-        var file = CreateFakeFormFile("secret.txt", Encoding.UTF8.GetBytes("Tai lieu mat"));
+        var file = CreateFakeFormFile("secret.txt", Encoding.UTF8.GetBytes("Confidential documents"));
 
         var uploadResult = await controller.Upload(file, null, null, password: "MatKhau123");
         var dto = Assert.IsType<FileResponseDto>(Assert.IsType<OkObjectResult>(uploadResult.Result).Value);
         Assert.True(dto.HasPassword);
 
-        // 1. Tải bằng GET không kèm mật khẩu -> 401 Unauthorized
         var getResult = await controller.DownloadGet(dto.Code);
         Assert.IsType<UnauthorizedObjectResult>(getResult);
 
-        // 2. Tải bằng POST với sai mật khẩu -> 401 Unauthorized
         var wrongPassResult = await controller.DownloadPost(dto.Code, new DownloadRequestDto { Password = "SaiMatKhau" });
         Assert.IsType<UnauthorizedObjectResult>(wrongPassResult);
 
-        // 3. Tải bằng POST với đúng mật khẩu -> 200 FileStreamResult
         var rightPassResult = await controller.DownloadPost(dto.Code, new DownloadRequestDto { Password = "MatKhau123" });
         Assert.IsType<FileStreamResult>(rightPassResult);
     }
@@ -106,7 +102,7 @@ public class FilesControllerTests
     {
         using var db = CreateInMemoryDbContext();
         var controller = new FilesController(db, new FakeStorageService());
-        var file = CreateFakeFormFile("once.txt", Encoding.UTF8.GetBytes("Chi tai 1 lan"));
+        var file = CreateFakeFormFile("once.txt", Encoding.UTF8.GetBytes("Just one ear"));
 
         var uploadResult = await controller.Upload(file, maxDownloads: 1, expiresInMinutes: null, password: null);
         var dto = Assert.IsType<FileResponseDto>(Assert.IsType<OkObjectResult>(uploadResult.Result).Value);
@@ -124,7 +120,7 @@ public class FilesControllerTests
         using var db = CreateInMemoryDbContext();
         var storage = new FakeStorageService();
         var controller = new FilesController(db, storage);
-        var file = CreateFakeFormFile("temp.txt", Encoding.UTF8.GetBytes("Xoa file"));
+        var file = CreateFakeFormFile("temp.txt", Encoding.UTF8.GetBytes("Delete file"));
 
         var uploadResult = await controller.Upload(file, null, null, null);
         var dto = Assert.IsType<FileResponseDto>(Assert.IsType<OkObjectResult>(uploadResult.Result).Value);

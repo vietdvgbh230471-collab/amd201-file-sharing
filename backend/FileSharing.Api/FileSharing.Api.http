@@ -1,6 +1,5 @@
 @baseUrl = http://localhost:5086
 
-### 1. Upload file (Giới hạn tối đa 2 lượt tải, hết hạn sau 60 phút)
 POST {{baseUrl}}/api/files/upload
 Content-Type: multipart/form-data; boundary=WebAppBoundary
 
@@ -19,11 +18,8 @@ Content-Disposition: form-data; name="expiresInMinutes"
 60
 --WebAppBoundary--
 
-### 2. Xem thông tin file (Thay ABC123 bằng mã "code" vừa nhận được ở bước 1)
 GET {{baseUrl}}/api/files/Xu2PyK
 
-### 3. Tải file về máy (Thay ABC123 bằng mã "code")
 GET {{baseUrl}}/api/files/Xu2PyK/download
 
-### 4. Chủ động xóa file (Thay ABC123 bằng mã "code" của file cần xóa)
 DELETE {{baseUrl}}/api/files/Xu2PyK
