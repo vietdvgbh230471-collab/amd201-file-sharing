@@ -65,6 +65,76 @@ public class FilesController : ControllerBase
         return Ok(MapToDto(record));
     }
 
+    [HttpPost("multiple")]
+    [RequestSizeLimit(55 * 1024 * 1024)]
+    public async Task<ActionResult<List<FileResponseDto>>> UploadMultiple(
+        [FromForm] List<IFormFile> files,
+        [FromForm] int? maxDownloads,
+        [FromForm] int? expiresInMinutes,
+        [FromForm] string? password,
+        CancellationToken cancellationToken = default)
+    {
+        if (files == null || files.Count == 0)
+            return BadRequest(new { message = "Please select at least one file." });
+
+        if (files.Count > 5)
+            return BadRequest(new { message = "You can upload a maximum of 5 files at once." });
+
+        foreach (var file in files)
+        {
+            var (isValid, errorMessage) =
+                await FileValidator.ValidateAsync(file);
+
+            if (!isValid)
+                return BadRequest(new
+                {
+                    file = file.FileName,
+                    message = errorMessage
+                });
+        }
+
+        var results = new List<FileResponseDto>();
+
+        foreach (var file in files)
+        {
+            var storagePath = await _storage.SaveFileAsync(
+                file, cancellationToken);
+
+            var code = await GenerateUniqueCodeAsync(cancellationToken);
+
+            var record = new FileRecord
+            {
+                Code = code,
+                OriginalFilename = Path.GetFileName(file.FileName),
+                MimeType = file.ContentType,
+                SizeBytes = file.Length,
+                StoragePath = storagePath,
+                CreatedAt = DateTime.UtcNow,
+
+                ExpiresAt = expiresInMinutes.HasValue &&
+                            expiresInMinutes.Value > 0
+                    ? DateTime.UtcNow.AddMinutes(expiresInMinutes.Value)
+                    : null,
+
+                MaxDownloads = maxDownloads.HasValue &&
+                               maxDownloads.Value > 0
+                    ? maxDownloads.Value
+                    : null,
+
+                PasswordHash = !string.IsNullOrWhiteSpace(password)
+                    ? BCrypt.Net.BCrypt.HashPassword(password)
+                    : null
+            };
+
+            _db.Files.Add(record);
+            await _db.SaveChangesAsync(cancellationToken);
+
+            results.Add(MapToDto(record));
+        }
+
+        return Ok(results);
+    }
+
     [HttpGet("{code}/info")]
     public async Task<ActionResult<FileResponseDto>> GetMetadata(string code)
     {
