@@ -16,7 +16,6 @@ public class FilesController : ControllerBase
     private readonly AppDbContext _db;
     private readonly IStorageService _storage;
 
-    // Khóa đồng bộ theo từng mã file để chống vượt quá maxDownloads khi nhiều người tải đồng thời
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> FileLocks = new(StringComparer.OrdinalIgnoreCase);
 
     public FilesController(AppDbContext db, IStorageService storage)
@@ -25,7 +24,6 @@ public class FilesController : ControllerBase
         _storage = storage;
     }
 
-    // 1. POST /files - Upload file (hỗ trợ đặt mật khẩu BCrypt)
     [HttpPost]
     [RequestSizeLimit(FileValidator.MaxFileSizeBytes)]
     public async Task<ActionResult<FileResponseDto>> Upload(
@@ -67,42 +65,38 @@ public class FilesController : ControllerBase
         return Ok(MapToDto(record));
     }
 
-    // 2. GET /files/{code}/info - Xem thông tin metadata của file
     [HttpGet("{code}/info")]
     public async Task<ActionResult<FileResponseDto>> GetMetadata(string code)
     {
         var record = await _db.Files.FirstOrDefaultAsync(f => f.Code == code.ToUpper());
         if (record == null)
-            return NotFound(new { message = "Không tìm thấy file." });
+            return NotFound(new { message = "File not found." });
 
         if (IsExpiredOrLimitReached(record))
-            return StatusCode(StatusCodes.Status410Gone, new { message = "File đã hết hạn hoặc đã đạt giới hạn lượt tải." });
+            return StatusCode(StatusCodes.Status410Gone, new { message = "The file has expired or has reached its download limit." });
 
         return Ok(MapToDto(record));
     }
 
-    // 3a. GET /files/{code} - Tải file không đặt mật khẩu
     [HttpGet("{code}")]
     public async Task<IActionResult> DownloadGet(string code)
     {
         return await ProcessDownloadAsync(code, providedPassword: null);
     }
 
-    // 3b. POST /files/{code} - Tải file có mật khẩu bảo vệ
     [HttpPost("{code}")]
     public async Task<IActionResult> DownloadPost(string code, [FromBody] DownloadRequestDto? request)
     {
         return await ProcessDownloadAsync(code, request?.Password);
     }
 
-    // 4. DELETE /files/{code} - Xóa file chủ động
     [HttpDelete("{code}")]
     public async Task<IActionResult> Delete(string code)
     {
         var normalizedCode = code.ToUpper();
         var record = await _db.Files.FirstOrDefaultAsync(f => f.Code == normalizedCode);
         if (record == null)
-            return NotFound(new { message = "Không tìm thấy file để xóa." });
+            return NotFound(new { message = "No file found to delete." });
 
         _storage.DeleteFile(record.StoragePath);
         _db.Files.Remove(record);
@@ -122,25 +116,23 @@ public class FilesController : ControllerBase
         {
             var record = await _db.Files.FirstOrDefaultAsync(f => f.Code == normalizedCode);
             if (record == null)
-                return NotFound(new { message = "Không tìm thấy file." });
+                return NotFound(new { message = "File not found." });
 
             if (IsExpiredOrLimitReached(record))
-                return StatusCode(StatusCodes.Status410Gone, new { message = "File đã hết hạn hoặc đã đạt giới hạn lượt tải." });
+                return StatusCode(StatusCodes.Status410Gone, new { message = "The file has expired or has reached its download limit." });
 
-            // Kiểm tra mật khẩu BCrypt nếu file được bảo vệ
             if (!string.IsNullOrEmpty(record.PasswordHash))
             {
                 if (string.IsNullOrEmpty(providedPassword) || !BCrypt.Net.BCrypt.Verify(providedPassword, record.PasswordHash))
                 {
-                    return Unauthorized(new { message = "File được bảo vệ bằng mật khẩu. Vui lòng nhập đúng mật khẩu." });
+                    return Unauthorized(new { message = "The file is password protected. Please enter the correct password." });
                 }
             }
 
             var stream = await _storage.GetFileStreamAsync(record.StoragePath);
             if (stream == null)
-                return NotFound(new { message = "File vật lý không còn tồn tại trên máy chủ." });
+                return NotFound(new { message = "The physical file no longer exists on the server." });
 
-            // Tăng lượt tải an toàn bên trong vùng khóa đồng bộ
             record.DownloadCount++;
             await _db.SaveChangesAsync();
 

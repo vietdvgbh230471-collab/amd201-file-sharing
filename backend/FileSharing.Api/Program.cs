@@ -8,49 +8,36 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
-// Dùng InMemory Database tạm thời trong lúc chưa có Supabase
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseInMemoryDatabase("FileSharingTempDb"));
+    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-// Đăng ký dịch vụ lưu trữ file cục bộ
 builder.Services.AddScoped<IStorageService, LocalStorageService>();
-
-// Đăng ký worker chạy ngầm dọn file hết hạn
 builder.Services.AddHostedService<FileCleanupService>();
-
-// Cho phép Frontend gọi API (CORS)
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("AllowAll", policy =>
-        policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
-});
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        policy.WithOrigins(
-                "http://localhost:3000", // Next.js / Create React App
-                "http://localhost:5173"  // Vite (React / Vue)
-            )
-            .AllowAnyHeader()
-            .AllowAnyMethod()
-            // Quan trọng: Cho phép JS bên Frontend đọc header này để lấy đúng tên file gốc khi tải về
-            .WithExposedHeaders("Content-Disposition");
+        policy.AllowAnyOrigin()
+              .AllowAnyHeader()
+              .AllowAnyMethod()
+              .WithExposedHeaders("Content-Disposition");
     });
 });
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+using (var scope = app.Services.CreateScope())
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    db.Database.EnsureCreated();
 }
 
-app.UseCors("AllowAll");
-app.UseAuthorization();
+app.MapOpenApi();
+app.MapScalarApiReference();
+
 app.UseCors("AllowFrontend");
+app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
